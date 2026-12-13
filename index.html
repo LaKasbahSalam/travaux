@@ -23,7 +23,7 @@ h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 14px;font-weight:6
 .kpi b{display:block;font-size:clamp(22px,3.4vw,30px);font-weight:600;line-height:1.1}
 .kpi span{font-size:14px;opacity:.8}
 .kpi.a b{color:var(--acc)}
-nav{display:flex;gap:4px}
+nav{display:flex;gap:4px;overflow-x:auto}nav a{white-space:nowrap}
 nav a{color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px 10px 0 0;font-weight:500;opacity:.75;min-height:44px;display:flex;align-items:center}
 nav a.on{background:var(--bg);color:var(--ink);opacity:1}
 main{padding:18px 16px 60px}
@@ -111,7 +111,7 @@ ul{list-style:none;margin:0;padding:0}
 <header><div class="wrap">
 <h1>Planning des travaux</h1>
 <div class="kpis" id="kpis"><div class="kpi"><b>…</b><span>Chargement</span></div></div>
-<nav id="nav"><a href="#espaces" id="nav-espaces">Espaces</a><a href="#types" id="nav-types">Par type</a><a href="#calendrier" id="nav-calendrier">Calendrier</a></nav>
+<nav id="nav"><a href="#espaces" id="nav-espaces">Espaces</a><a href="#types" id="nav-types">Par type</a><a href="#personnes" id="nav-personnes">Par personne</a><a href="#priorites" id="nav-priorites">Par priorité</a><a href="#calendrier" id="nav-calendrier">Calendrier</a></nav>
 </div></header>
 <main class="wrap">
 <div class="status" id="status">Connexion…</div>
@@ -124,6 +124,14 @@ ul{list-style:none;margin:0;padding:0}
 <p class="hint">Les tâches restantes classées par type, d'après leurs tags #. Une tâche avec plusieurs tags apparaît dans chaque colonne. Les autres tags que tu inventes ont leur propre colonne. Le × à droite d'une tâche lui retire le tag de la colonne. « Supprimer ce tag » le retire de toutes les tâches.</p>
 <form class="tqa" id="tqa"><select id="tqa-sp" aria-label="Espace"></select><input id="tqa-in" placeholder="Nouvelle tâche… #acheter !20/12 @Saida p2" aria-label="Nouvelle tâche"><button>Ajouter</button></form>
 <div class="grid" id="tgrid"></div>
+</section>
+<section id="v-personnes" hidden>
+<p class="hint">Les tâches restantes classées par responsable (<code>@nom</code> à la saisie, ou champ Responsable dans la fiche).</p>
+<div class="grid" id="pgrid"></div>
+</section>
+<section id="v-priorites" hidden>
+<p class="hint">Les tâches restantes classées par priorité (<code>p1</code> à <code>p4</code> à la saisie, ou champ Priorité dans la fiche).</p>
+<div class="grid" id="prgrid"></div>
 </section>
 <section id="v-calendrier" hidden>
 <div class="calbar"><button id="prev">← 1 semaine</button><button id="today">Aujourd'hui</button><button id="next">1 semaine →</button><span class="msg" id="calmsg">Pour dater une tâche : clique sur le jour de début puis sur le jour de fin dans sa ligne (31 jours max). Échap annule.</span></div>
@@ -213,7 +221,15 @@ function render(){kpis();
   el.querySelector('[data-r=todo]').innerHTML=todo.length?todo.map(([i,t])=>li(i,t)).join(""):`<li class="empty">Rien à faire pour l'instant.</li>`;
   el.querySelector('[data-r=fs]').textContent=`Déjà fait (${dn.length}) · ${money(sf)}`;
   el.querySelector('[data-r=done]').innerHTML=dn.length?dn.map(([i,t])=>li(i,t)).join(""):`<li class="empty">Aucune tâche terminée.</li>`}
- renderTypes();renderGantt();if(openId)refreshPanelComments()}
+ renderTypes();renderGroups();renderGantt();if(openId)refreshPanelComments()}
+function groupCard(lab,color,l){const sum=l.reduce((s,[,t])=>s+(+t.cost||0),0);
+ return `<article class="sp" style="--c:${color}"><div class="sph"><h2>${esc(lab)}</h2><small>${l.length} tâche${l.length>1?"s":""} · ≈ ${esc(money(sum))}</small></div><ul>${l.length?l.map(([i,t])=>li(i,t,true)).join(""):`<li class="empty">Aucune tâche.</li>`}</ul></article>`}
+function renderGroups(){const open=[...tasks].filter(([,t])=>!t.done).sort(sortT);
+ const key=t=>(t.owner||"").trim(),names=new Map();for(const[,t]of open){const k=key(t);if(k&&!names.has(k.toLowerCase()))names.set(k.toLowerCase(),k)}
+ const ppl=[...names.values()].sort((a,b)=>a.localeCompare(b,"fr"));
+ $("#pgrid").innerHTML=[...ppl.map(p=>groupCard("@"+p,"var(--deep)",open.filter(([,t])=>key(t).toLowerCase()===p.toLowerCase()))),groupCard("Sans responsable","#b0a99a",open.filter(([,t])=>!key(t)))].join("");
+ const PC={1:["P1 · urgent","#d1453b"],2:["P2 · haute","#eb8909"],3:["P3 · moyenne","#246fe0"],4:["P4 · normale","#b0a99a"]};
+ $("#prgrid").innerHTML=[1,2,3,4].map(p=>groupCard(PC[p][0],PC[p][1],open.filter(([,t])=>(t.prio||4)===p))).join("")}
 function renderTypes(){const open=[...tasks].filter(([,t])=>!t.done).sort(sortT);
  const extra=[...new Set(open.flatMap(([,t])=>t.tags||[]))].filter(g=>!TLAB[g]).sort();
  const cols=[...TYPES,...extra.map(g=>[g,"#"+g]),["",'Sans type']];
@@ -287,6 +303,7 @@ const listClick=e=>{const b=e.target.closest("[data-a]");if(!b)return;const id=b
  if(b.dataset.a==="untag"){const t=tasks.get(id),k=b.dataset.tag;patch(id,{tags:(t.tags||[]).filter(x=>x!==k)});toast("#"+k+" retiré de « "+t.title+" »");return}
  if(b.dataset.a==="ck"){const t=tasks.get(id);patch(id,{done:!t.done});toast(t.done?"Remise à faire":"Bravo, c'est fait")}else openPanel(id)};
 $("#grid").addEventListener("click",listClick);
+$("#pgrid").addEventListener("click",listClick);$("#prgrid").addEventListener("click",listClick);
 $("#tgrid").addEventListener("click",async e=>{const r=e.target.closest("[data-rmall]");if(!r)return listClick(e);const k=r.dataset.rmall;
  if(!r.classList.contains("c")){r.classList.add("c");r.textContent="Confirmer : retirer #"+k+" partout";return}
  const ids=[...tasks].filter(([,t])=>(t.tags||[]).includes(k)).map(([i])=>i);for(const id of ids)patch(id,{tags:(tasks.get(id).tags||[]).filter(x=>x!==k)});toast("#"+k+" retiré de "+ids.length+" tâche"+(ids.length>1?"s":""))});
@@ -298,7 +315,7 @@ $("#gantt").addEventListener("click",e=>{const o=e.target.closest("[data-open]")
  let[s,en]=pending.d<=d?[pending.d,d]:[d,pending.d];[s,en]=clampRange(s,en);pending=null;$("#calmsg").textContent="Dates enregistrées. Clique sur la barre pour détailler la tâche.";patch(id,{start:s,end:en})});
 $("#prev").onclick=()=>{calStart=addD(calStart,-7);renderGantt()};$("#next").onclick=()=>{calStart=addD(calStart,7);renderGantt()};$("#today").onclick=()=>{calStart=mondayOf(new Date());renderGantt()};
 
-function route(){const h=location.hash.slice(1),v=["types","calendrier"].includes(h)?h:"espaces";for(const k of ["espaces","types","calendrier"]){$("#v-"+k).hidden=v!==k;$("#nav-"+k).classList.toggle("on",v===k)}}
+function route(){const h=location.hash.slice(1),V=["espaces","types","personnes","priorites","calendrier"],v=V.includes(h)?h:"espaces";for(const k of V){$("#v-"+k).hidden=v!==k;$("#nav-"+k).classList.toggle("on",v===k)}}
 addEventListener("hashchange",route);
 
 let me="",chan=null,started=false;
