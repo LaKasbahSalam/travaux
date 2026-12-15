@@ -81,7 +81,10 @@ ul{list-style:none;margin:0;padding:0}
 .cell.we{background:light-dark(rgba(0,0,0,.025),rgba(255,255,255,.03))}
 .cell.wk{border-left:1px solid var(--line)}
 .cell.pend{background:var(--acc)!important;opacity:.6}
-.bar{align-self:center;height:22px;border-radius:6px;background:var(--c);color:#fff;font-size:12px;padding:0 6px;line-height:22px;white-space:nowrap;overflow:hidden;cursor:pointer;margin:0 1px;z-index:0}
+.bar{align-self:center;height:22px;border-radius:6px;background:var(--c);color:#fff;font-size:12px;padding:0 6px;line-height:22px;white-space:nowrap;overflow:hidden;cursor:grab;margin:0 1px;z-index:1;position:relative;touch-action:none;user-select:none}
+.g>.bar{min-height:0}
+.bar::before,.bar::after{content:"";position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize}.bar::before{left:0}.bar::after{right:0}
+.bar.drag{opacity:.85;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:grabbing}
 .bar.dn{opacity:.45}
 .gl.dn{color:var(--mut);text-decoration:line-through}
 /* panneau */
@@ -134,7 +137,7 @@ ul{list-style:none;margin:0;padding:0}
 <div class="grid" id="prgrid"></div>
 </section>
 <section id="v-calendrier" hidden>
-<div class="calbar"><button id="prev">← 1 semaine</button><button id="today">Aujourd'hui</button><button id="next">1 semaine →</button><span class="msg" id="calmsg">Pour dater une tâche : clique sur le jour de début puis sur le jour de fin dans sa ligne (31 jours max). Échap annule.</span></div>
+<div class="calbar"><button id="prev">← 1 semaine</button><button id="today">Aujourd'hui</button><button id="next">1 semaine →</button><span class="msg" id="calmsg">Pour dater une tâche : clique sur le jour de début puis sur le jour de fin dans sa ligne (31 jours max). Une barre : clic pour ouvrir la fiche, glisser pour la déplacer, tirer un bord pour changer la durée.</span></div>
 <div class="gwrap"><div class="g" id="gantt"></div></div>
 </section>
 </main>
@@ -243,7 +246,7 @@ function renderGantt(){const g=$("#gantt");g.style.setProperty("--n",DAYS);let h
   h+=`<div class="gl grp" style="--c:${c};grid-row:${row}">${n}</div><div class="gs" style="grid-row:${row}"></div>`;row++;
   for(const [id,t] of list){h+=`<div class="gl${t.done?" dn":""}" style="grid-row:${row}" data-open="${esc(id)}" title="${esc(t.title)}">${esc(t.title)}</div>`;
    for(let i=0;i<DAYS;i++){const d=addD(calStart,i),we=d.getDay()%6===0,mon=d.getDay()===1,pe=pending&&pending.id===id&&pending.d===ds(d);h+=`<div class="cell${we?" we":""}${mon?" wk":""}${pe?" pend":""}" style="grid-row:${row};grid-column:${i+2}" data-cell="${esc(id)}" data-d="${ds(d)}"></div>`}
-   if(t.start){const a=diff(calStart,pd(t.start)),b=diff(calStart,pd(t.end||t.start));if(b>=0&&a<DAYS){const s=Math.max(0,a),e=Math.min(DAYS-1,b);h+=`<div class="bar${t.done?" dn":""}" style="--c:${c};grid-row:${row};grid-column:${s+2}/${e+3}" data-open="${esc(id)}" title="${esc(t.title)}">${esc(t.title)}</div>`}}
+   if(t.start){const a=diff(calStart,pd(t.start)),b=diff(calStart,pd(t.end||t.start));if(b>=0&&a<DAYS){const s=Math.max(0,a),e=Math.min(DAYS-1,b);h+=`<div class="bar${t.done?" dn":""}" style="--c:${c};grid-row:${row};grid-column:${s+2}/${e+3}" data-bar="${esc(id)}" data-s="${s}" data-e="${e}" title="${esc(t.title)} : clic pour modifier, glisser pour déplacer, tirer un bord pour changer la durée">${esc(t.title)}</div>`}}
    row++}}
  if(row===2)h+=`<div class="empty" style="grid-column:1/-1">Aucune tâche.</div>`;
  g.innerHTML=h}
@@ -309,7 +312,21 @@ $("#tgrid").addEventListener("click",async e=>{const r=e.target.closest("[data-r
  const ids=[...tasks].filter(([,t])=>(t.tags||[]).includes(k)).map(([i])=>i);for(const id of ids)patch(id,{tags:(tasks.get(id).tags||[]).filter(x=>x!==k)});toast("#"+k+" retiré de "+ids.length+" tâche"+(ids.length>1?"s":""))});
 
 /* calendrier */
-$("#gantt").addEventListener("click",e=>{const o=e.target.closest("[data-open]");if(o&&!pending)return openPanel(o.dataset.open);
+/* barres : clic = fiche, glisser = déplacer, bords = durée */
+let drag=null;
+$("#gantt").addEventListener("pointerdown",e=>{const b=e.target.closest("[data-bar]");if(!b||e.button>0)return;const r=b.getBoundingClientRect(),cell=$("#gantt .cell");if(!cell)return;
+ const x=e.clientX-r.left,mode=x<10?"l":x>r.width-10?"r":"m";const t=tasks.get(b.dataset.bar);if(!t||!t.start)return;
+ drag={el:b,id:b.dataset.bar,mode,x0:e.clientX,w:cell.getBoundingClientRect().width,s0:+b.dataset.s,e0:+b.dataset.e,start:t.start,end:t.end||t.start,d:0,moved:false};b.setPointerCapture(e.pointerId);e.preventDefault()});
+$("#gantt").addEventListener("pointermove",e=>{if(!drag)return;const d=Math.round((e.clientX-drag.x0)/drag.w);if(Math.abs(e.clientX-drag.x0)>4)drag.moved=true;if(d===drag.d)return;drag.d=d;
+ let s=drag.s0,en=drag.e0;if(drag.mode!=="r")s+=d;if(drag.mode!=="l")en+=d;if(drag.mode==="l")s=Math.min(s,en);if(drag.mode==="r")en=Math.max(en,s);
+ drag.el.classList.add("drag");drag.el.style.gridColumn=`${Math.max(0,s)+2}/${Math.min(DAYS-1,Math.max(0,en))+3}`});
+function endDrag(e){if(!drag)return;const g=drag;drag=null;g.el.classList.remove("drag");
+ if(!g.moved){pending=null;return openPanel(g.id)}
+ if(!g.d){renderGantt();return}
+ let s=g.start,en=g.end;if(g.mode!=="r")s=ds(addD(pd(s),g.d));if(g.mode!=="l")en=ds(addD(pd(en),g.d));if(en<s){if(g.mode==="l")s=en;else en=s}
+ [s,en]=clampRange(s,en);patch(g.id,{start:s,end:en});toast(fd(s)+(en!==s?" → "+fd(en):""))}
+$("#gantt").addEventListener("pointerup",endDrag);$("#gantt").addEventListener("pointercancel",()=>{if(drag){drag.el.classList.remove("drag");drag=null;renderGantt()}});
+$("#gantt").addEventListener("click",e=>{if(e.target.closest("[data-bar]"))return;const o=e.target.closest("[data-open]");if(o&&!pending)return openPanel(o.dataset.open);
  const c=e.target.closest("[data-cell]");if(!c)return;const id=c.dataset.cell,d=c.dataset.d;
  if(!pending||pending.id!==id){pending={id,d};$("#calmsg").textContent="Clique maintenant sur le jour de fin (même ligne).";renderGantt();return}
  let[s,en]=pending.d<=d?[pending.d,d]:[d,pending.d];[s,en]=clampRange(s,en);pending=null;$("#calmsg").textContent="Dates enregistrées. Clique sur la barre pour détailler la tâche.";patch(id,{start:s,end:en})});
