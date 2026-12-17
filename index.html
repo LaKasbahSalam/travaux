@@ -114,7 +114,7 @@ ul{list-style:none;margin:0;padding:0}
 <header><div class="wrap">
 <h1>Planning des travaux</h1>
 <div class="kpis" id="kpis"><div class="kpi"><b>…</b><span>Chargement</span></div></div>
-<nav id="nav"><a href="#espaces" id="nav-espaces">Espaces</a><a href="#types" id="nav-types">Par type</a><a href="#personnes" id="nav-personnes">Par personne</a><a href="#priorites" id="nav-priorites">Par priorité</a><a href="#calendrier" id="nav-calendrier">Calendrier</a></nav>
+<nav id="nav"><a href="#espaces" id="nav-espaces">Espaces</a><a href="#types" id="nav-types">Par type</a><a href="#personnes" id="nav-personnes">Par personne</a><a href="#priorites" id="nav-priorites">Par priorité</a><a href="#jour" id="nav-jour">Jour par jour</a><a href="#calendrier" id="nav-calendrier">Calendrier</a></nav>
 </div></header>
 <main class="wrap">
 <div class="status" id="status">Connexion…</div>
@@ -135,6 +135,13 @@ ul{list-style:none;margin:0;padding:0}
 <section id="v-priorites" hidden>
 <p class="hint">Les tâches restantes classées par priorité (<code>p1</code> à <code>p4</code> à la saisie, ou champ Priorité dans la fiche).</p>
 <div class="grid" id="prgrid"></div>
+</section>
+<section id="v-jour" hidden>
+<div class="calbar"><button id="dprev" aria-label="Jour précédent">← Veille</button><button id="dtoday">Aujourd'hui</button><button id="dnext" aria-label="Jour suivant">Lendemain →</button><input type="date" id="dpick" aria-label="Choisir un jour" style="border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px;min-height:44px;font-size:16px"></div>
+<h2 id="dtitle" style="font-size:clamp(24px,4vw,34px);margin:6px 0 4px;font-weight:600"></h2>
+<p class="hint" id="dsum"></p>
+<div class="grid" id="dgrid"></div>
+<form class="tqa" id="dqa" style="margin-top:16px"><select id="dqa-sp" aria-label="Espace"></select><input id="dqa-in" placeholder="Ajouter une tâche pour ce jour… #acheter @Saida p2" aria-label="Nouvelle tâche pour ce jour"><button>Ajouter</button></form>
 </section>
 <section id="v-calendrier" hidden>
 <div class="calbar"><button id="prev">← 1 semaine</button><button id="today">Aujourd'hui</button><button id="next">1 semaine →</button><span class="msg" id="calmsg">Pour dater une tâche : clique sur le jour de début puis sur le jour de fin dans sa ligne (31 jours max). Une barre : clic pour ouvrir la fiche, glisser pour la déplacer, tirer un bord pour changer la durée.</span></div>
@@ -224,9 +231,21 @@ function render(){kpis();
   el.querySelector('[data-r=todo]').innerHTML=todo.length?todo.map(([i,t])=>li(i,t)).join(""):`<li class="empty">Rien à faire pour l'instant.</li>`;
   el.querySelector('[data-r=fs]').textContent=`Déjà fait (${dn.length}) · ${money(sf)}`;
   el.querySelector('[data-r=done]').innerHTML=dn.length?dn.map(([i,t])=>li(i,t)).join(""):`<li class="empty">Aucune tâche terminée.</li>`}
- renderTypes();renderGroups();renderGantt();if(openId)refreshPanelComments()}
+ renderTypes();renderGroups();renderDay();renderGantt();if(openId)refreshPanelComments()}
 function groupCard(lab,color,l){const sum=l.reduce((s,[,t])=>s+(+t.cost||0),0);
  return `<article class="sp" style="--c:${color}"><div class="sph"><h2>${esc(lab)}</h2><small>${l.length} tâche${l.length>1?"s":""} · ≈ ${esc(money(sum))}</small></div><ul>${l.length?l.map(([i,t])=>li(i,t,true)).join(""):`<li class="empty">Aucune tâche.</li>`}</ul></article>`}
+let day=todayS;
+const JOURS=["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
+function renderDay(){const el=$("#dgrid");if(!el)return;const d=pd(day);
+ $("#dtitle").textContent=JOURS[d.getDay()][0].toUpperCase()+JOURS[d.getDay()].slice(1)+" "+d.getDate()+" "+M[d.getMonth()]+" "+d.getFullYear()+(day===todayS?" · aujourd'hui":"");$("#dpick").value=day;
+ const on=[...tasks].filter(([,t])=>t.start&&t.start<=day&&(t.end||t.start)>=day).sort(sortT);
+ const late=day===todayS?[...tasks].filter(([,t])=>!t.done&&t.start&&(t.end||t.start)<day).sort(sortT):[];
+ const todo=on.filter(([,t])=>!t.done),dn=on.filter(([,t])=>t.done),sum=todo.reduce((s,[,t])=>s+(+t.cost||0),0);
+ $("#dsum").textContent=on.length?`${todo.length} tâche${todo.length>1?"s":""} prévue${todo.length>1?"s":""}${dn.length?`, ${dn.length} faite${dn.length>1?"s":""}`:""} · ≈ ${money(sum)} à dépenser sur ces tâches. « Jour 2/5 » = 2e jour d'une tâche qui en dure 5.`:"Aucune tâche prévue ce jour-là. Ajoute-en une ci-dessous, ou date une tâche existante depuis sa fiche.";
+ const tag=(id,t)=>{const a=pd(t.start),b=pd(t.end||t.start),n=diff(a,b)+1,i=diff(a,d)+1;return n>1?` <span class="meta" style="display:inline"><span class="own">Jour ${i}/${n}</span></span>`:""};
+ const card=(lab,color,l,withDay)=>`<article class="sp" style="--c:${color}"><div class="sph"><h2>${esc(lab)}</h2><small>${l.length}</small></div><ul>${l.length?l.map(([i,t])=>li(i,t,true).replace('<span class="tt">'+esc(t.title)+'</span>','<span class="tt">'+esc(t.title)+(withDay?tag(i,t):"")+'</span>')).join(""):`<li class="empty">Rien.</li>`}</ul></article>`;
+ el.innerHTML=card("À faire ce jour","var(--deep)",todo,true)+(late.length?card("En retard","#d1453b",late,false):"")+(dn.length?card("Fait","var(--done)",dn,true):"")}
+function setDay(d){day=d;renderDay()}
 function renderGroups(){const open=[...tasks].filter(([,t])=>!t.done).sort(sortT);
  const key=t=>(t.owner||"").trim(),names=new Map();for(const[,t]of open){const k=key(t);if(k&&!names.has(k.toLowerCase()))names.set(k.toLowerCase(),k)}
  const ppl=[...names.values()].sort((a,b)=>a.localeCompare(b,"fr"));
@@ -306,7 +325,13 @@ const listClick=e=>{const b=e.target.closest("[data-a]");if(!b)return;const id=b
  if(b.dataset.a==="untag"){const t=tasks.get(id),k=b.dataset.tag;patch(id,{tags:(t.tags||[]).filter(x=>x!==k)});toast("#"+k+" retiré de « "+t.title+" »");return}
  if(b.dataset.a==="ck"){const t=tasks.get(id);patch(id,{done:!t.done});toast(t.done?"Remise à faire":"Bravo, c'est fait")}else openPanel(id)};
 $("#grid").addEventListener("click",listClick);
-$("#pgrid").addEventListener("click",listClick);$("#prgrid").addEventListener("click",listClick);
+$("#pgrid").addEventListener("click",listClick);$("#dgrid").addEventListener("click",listClick);
+$("#dprev").onclick=()=>setDay(ds(addD(pd(day),-1)));$("#dnext").onclick=()=>setDay(ds(addD(pd(day),1)));$("#dtoday").onclick=()=>setDay(todayS);
+$("#dpick").addEventListener("change",e=>{if(e.target.value)setDay(e.target.value)});
+$("#dqa-sp").innerHTML=SPACES.map(([n])=>`<option>${n}</option>`).join("");
+$("#dqa").addEventListener("submit",e=>{e.preventDefault();const inp=$("#dqa-in"),txt=inp.value.trim();if(!txt)return;const p=parseQuick(txt);if(!p.title)return toast("Donne un nom à la tâche");
+ create({space:$("#dqa-sp").value,title:p.title,done:false,cost:p.cost,est:false,start:p.start||day,end:p.start?p.end:day,owner:p.owner,tags:p.tags,prio:p.prio,created:Date.now()});inp.value="";toast("Tâche ajoutée")});
+document.addEventListener("keydown",e=>{if(location.hash!=="#jour"||openId||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if(e.key==="ArrowLeft")$("#dprev").click();if(e.key==="ArrowRight")$("#dnext").click()});$("#prgrid").addEventListener("click",listClick);
 $("#tgrid").addEventListener("click",async e=>{const r=e.target.closest("[data-rmall]");if(!r)return listClick(e);const k=r.dataset.rmall;
  if(!r.classList.contains("c")){r.classList.add("c");r.textContent="Confirmer : retirer #"+k+" partout";return}
  const ids=[...tasks].filter(([,t])=>(t.tags||[]).includes(k)).map(([i])=>i);for(const id of ids)patch(id,{tags:(tasks.get(id).tags||[]).filter(x=>x!==k)});toast("#"+k+" retiré de "+ids.length+" tâche"+(ids.length>1?"s":""))});
@@ -332,7 +357,7 @@ $("#gantt").addEventListener("click",e=>{if(e.target.closest("[data-bar]"))retur
  let[s,en]=pending.d<=d?[pending.d,d]:[d,pending.d];[s,en]=clampRange(s,en);pending=null;$("#calmsg").textContent="Dates enregistrées. Clique sur la barre pour détailler la tâche.";patch(id,{start:s,end:en})});
 $("#prev").onclick=()=>{calStart=addD(calStart,-7);renderGantt()};$("#next").onclick=()=>{calStart=addD(calStart,7);renderGantt()};$("#today").onclick=()=>{calStart=mondayOf(new Date());renderGantt()};
 
-function route(){const h=location.hash.slice(1),V=["espaces","types","personnes","priorites","calendrier"],v=V.includes(h)?h:"espaces";for(const k of V){$("#v-"+k).hidden=v!==k;$("#nav-"+k).classList.toggle("on",v===k)}}
+function route(){const h=location.hash.slice(1),V=["espaces","types","personnes","priorites","jour","calendrier"],v=V.includes(h)?h:"espaces";for(const k of V){$("#v-"+k).hidden=v!==k;$("#nav-"+k).classList.toggle("on",v===k)}}
 addEventListener("hashchange",route);
 
 let me="",chan=null,started=false;
